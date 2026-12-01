@@ -76,9 +76,12 @@ abstract type AbstractCommsContext end
     ClimaComms.init(ctx::AbstractCommsContext)
 
 Perform any necessary initialization for the specified backend (e.g.,
-initializing MPI and assigning GPUs to MPI ranks). Return a tuple
-`(pid, nprocs)` of the process ID and the number of participating
-processes.
+initializing MPI, assigning GPUs to MPI ranks, and optimizing the GPU of each
+process). Return a tuple `(pid, nprocs)` of the process ID and the number of
+participating processes.
+
+If the compile-time preference [`OPTIMIZE_DEVICE`](@ref ClimaComms.OPTIMIZE_DEVICE)
+is `true`, `init` sets the options of a GPU that speed up CliMA kernels.
 
 Call this once, before any other communication operations on `ctx`.
 """

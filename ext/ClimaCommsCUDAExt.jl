@@ -11,6 +11,27 @@ function ClimaComms._assign_device(::CUDADevice, rank_number)
     return nothing
 end
 
+const CUDA_DRIVER = parentmodule(CUDA.limit!)
+const L2_FETCH_GRANULARITY = CUDA_DRIVER.CU_LIMIT_MAX_L2_FETCH_GRANULARITY
+
+# Fetching 128 bytes from DRAM on each L2 cache miss, instead of the default 64,
+# speeds up kernels whose neighboring warps read neighboring memory. The limit
+# is a hint, which a platform such as a virtual GPU can reject. The device then
+# keeps its default, and other errors are rethrown.
+function ClimaComms.optimize_device(::CUDADevice)
+    try
+        CUDA.limit!(L2_FETCH_GRANULARITY, 128)
+    catch err
+        rejected = (
+            CUDA_DRIVER.CUDA_ERROR_UNSUPPORTED_LIMIT,
+            CUDA_DRIVER.CUDA_ERROR_NOT_SUPPORTED,
+        )
+        err isa CUDA_DRIVER.CuError && err.code in rejected || rethrow()
+        @warn "CUDA rejected the L2 fetch granularity" exception = err
+    end
+    return nothing
+end
+
 function ClimaComms.device_synchronize(::CUDADevice)
     CUDA.device_synchronize()
     return nothing
