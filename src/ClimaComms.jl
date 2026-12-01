@@ -20,6 +20,8 @@ Devices and contexts are selected at runtime, typically from the
 """
 module ClimaComms
 
+import Preferences
+
 include("devices.jl")
 include("context.jl")
 include("singleton.jl")

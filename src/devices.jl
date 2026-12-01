@@ -176,6 +176,27 @@ Base.summary(io::IO, device::AbstractDevice) =
     print(io, nameof(typeof(device)))
 
 """
+    ClimaComms.OPTIMIZE_DEVICE
+
+Whether to set GPU options that speed up CliMA kernels. This is the value of the
+compile-time preference `optimize_device` of ClimaComms, which is `false` by
+default. An environment sets the preference in the `[preferences.ClimaComms]`
+section of its `Project.toml` or `LocalPreferences.toml`.
+"""
+const OPTIMIZE_DEVICE = Preferences.@load_preference("optimize_device", false)
+
+"""
+    ClimaComms.optimize_device(device)
+
+Set options of `device` that speed up CliMA kernels. The options apply to the
+calling process. This is a no-op for CPU devices.
+
+Called from [`init`](@ref) after the device is assigned, if
+[`OPTIMIZE_DEVICE`](@ref ClimaComms.OPTIMIZE_DEVICE) is `true`.
+"""
+optimize_device(device) = nothing
+
+"""
     ClimaComms.array_type(device::AbstractDevice)
 
 Return the base array type used by the specified device (currently `Array`,

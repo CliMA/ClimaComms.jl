@@ -51,6 +51,8 @@ function ClimaComms.init(ctx::ClimaComms.MPICommsContext)
             )
         end
     end
+    ClimaComms.OPTIMIZE_DEVICE &&
+        ClimaComms.optimize_device(ClimaComms.device(ctx))
     return ClimaComms.mypid(ctx), ClimaComms.nprocs(ctx)
 end
 

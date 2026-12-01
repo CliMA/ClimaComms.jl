@@ -244,6 +244,17 @@ include("device_interface.jl")
     @test x == ClimaComms.array_type(device)(fill(3.0f0, 3))
 end
 
+if device isa ClimaComms.CUDADevice
+    @testset "init changes the L2 granularity" begin
+        ext = Base.get_extension(ClimaComms, :ClimaCommsCUDAExt)
+        CUDA.limit!(ext.L2_FETCH_GRANULARITY, 64)
+        limit = CUDA.limit(ext.L2_FETCH_GRANULARITY)
+        ClimaComms.init(context)
+        @test CUDA.limit(ext.L2_FETCH_GRANULARITY) ==
+              (ClimaComms.OPTIMIZE_DEVICE ? 128 : limit)
+    end
+end
+
 if device isa ClimaComms.MetalDevice
     @testset "device_synchronize with a kernel from another task" begin
         function slow_fill!(a, value, device)
