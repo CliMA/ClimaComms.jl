@@ -60,3 +60,4 @@ They are built on six functions, which the extension defines for the device type
 The Metal extension keeps `f` with the compiled kernel and passes it as the argument of each launch, because Metal.jl makes the arrays that `f` captures accessible to the GPU only when `f` is a launch argument.
 
 The CUDA extension, `ext/ClimaCommsCUDAExt.jl`, defines the methods of the section "Methods in the extension" and the six functions for `CUDADevice`, and the Metal extension, `ext/ClimaCommsMetalExt.jl`, for `MetalDevice`.
+If the compile-time preference `optimize_device` of ClimaComms is `true`, the CUDA extension also overrides `Float32` and `Float64` division in all code that CUDA.jl compiles: a division by a value that LLVM knows as a constant is a multiplication by the rounded reciprocal of the constant.

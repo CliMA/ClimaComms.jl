@@ -303,6 +303,20 @@ end
     end
 end
 
+@testset "$FT division by constants" for FT in (Float32, Float64)
+    @static if ClimaComms.device() isa ClimaComms.CUDADevice
+        # 1 / 3 is not exact, so the quotients round twice with the override
+        divide_by_three(x) = x / 3
+        x = FT.(1:1000) ./ 7
+        @test x .* (1 / FT(3)) != x ./ 3
+        y = CUDA.CuArray(x)
+        @test Array(divide_by_three.(y)) ==
+              (ClimaComms.OPTIMIZE_DEVICE ? x .* (1 / FT(3)) : x ./ 3)
+        # a divisor that is not a constant keeps the IEEE division
+        @test Array(y ./ CUDA.CuArray(fill(FT(3), 1000))) == x ./ 3
+    end
+end
+
 @testset "singleton results do not alias inputs" begin
     # The MPI methods return newly allocated arrays, so the singleton
     # methods must not return the input buffer itself.
