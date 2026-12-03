@@ -28,6 +28,81 @@ function ClimaComms.optimize_device(::CUDADevice)
     return nothing
 end
 
+# With `ClimaComms.OPTIMIZE_DEVICE`, code compiled for a CUDA device uses faster
+# versions of some Float32 and Float64 operations. Their results differ from the
+# IEEE results by a few units in the last place. The overrides are foldable, so
+# an operation on constants is computed when the code is compiled. Constants
+# include parameters stored in types. The host computes such an operation with
+# the method of Base. CUDA.jl overrides some of these methods too. A package
+# cannot overwrite a method while it precompiles, so the overrides are defined
+# when the extension is loaded.
+@static if ClimaComms.OPTIMIZE_DEVICE
+    __init__() = @eval begin
+        # An IEEE division is a sequence of instructions with a slow path. LLVM
+        # keeps it for `x / c` unless `1 / c` is exact. This override multiplies
+        # by the rounded reciprocal of a constant instead. The product differs
+        # from the IEEE quotient by at most one unit in the last place.
+        # `llvm.is.constant` is true if LLVM represents `y` as a constant. LLVM
+        # evaluates this intrinsic after it inlines and optimizes the division.
+        # Other divisions stay IEEE divisions, since the reciprocal of a tiny
+        # divisor overflows. As in LLVM's own reciprocal transform, the
+        # reciprocal must be a normal number.
+        CUDA.@device_override Base.@assume_effects :foldable function Base.:/(
+            x::T,
+            y::T,
+        ) where {T <: Union{Float32, Float64}}
+            is_constant =
+                T <: Float32 ?
+                ccall("llvm.is.constant.f32", llvmcall, Bool, (Cfloat,), y) :
+                ccall("llvm.is.constant.f64", llvmcall, Bool, (Cdouble,), y)
+            reciprocal = Core.Intrinsics.div_float(one(T), y)
+            return is_constant &&
+                   floatmin(T) <= abs(reciprocal) <= floatmax(T) ?
+                   x * reciprocal : Core.Intrinsics.div_float(x, y)
+        end
+
+        # CUDA computes `x^y` with a long sequence of instructions. The sequence
+        # extends the precision of an intermediate logarithm. This override
+        # computes a power of a positive base as `exp2(y * log2(x))` instead.
+        # For Float32 numbers, this is CUDA's fast power, which takes a few
+        # approximate instructions. For Float64 numbers, it uses CUDA's `exp2`
+        # and `log2`. The error of this formula grows with the sizes of `y` and
+        # of `y * log2(x)`. The formula is NaN for a base that is not positive,
+        # so such bases keep CUDA's power.
+        CUDA.@device_override Base.@assume_effects :foldable Base.:^(
+            x::Float32,
+            y::Float32,
+        ) =
+            x > 0 ? Base.FastMath.pow_fast(x, y) :
+            ccall("extern __nv_powf", llvmcall, Cfloat, (Cfloat, Cfloat), x, y)
+        CUDA.@device_override Base.@assume_effects :foldable Base.:^(
+            x::Float64,
+            y::Float64,
+        ) =
+            x > 0 ? exp2(y * log2(x)) :
+            ccall(
+                "extern __nv_pow",
+                llvmcall,
+                Cdouble,
+                (Cdouble, Cdouble),
+                x,
+                y,
+            )
+
+        # The Float32 square root is `sqrt.approx.f32` (`FastMath.sqrt_fast`)
+        # instead of an IEEE sequence with a slow path. Its relative error is at
+        # most 2^-23 for positive finite inputs. It gives the IEEE results at
+        # zero, infinity, and NaN. A negative input still throws a
+        # `DomainError`, as in Base. Float64 numbers keep the IEEE square root,
+        # since PTX has no approximate Float64 square root.
+        CUDA.@device_override Base.@assume_effects :foldable Base.sqrt(
+            x::Float32,
+        ) =
+            x < 0 ? Base.Math.throw_complex_domainerror(:sqrt, x) :
+            Base.FastMath.sqrt_fast(x)
+    end
+end
+
 function ClimaComms._assign_device(::CUDADevice, rank_number)
     CUDA.device!(rank_number % CUDA.ndevices())
     return nothing
