@@ -303,6 +303,60 @@ end
     end
 end
 
+@static if ClimaComms.OPTIMIZE_DEVICE &&
+           ClimaComms.device() isa ClimaComms.CUDADevice
+    @testset "$FT division by constants" for FT in (Float32, Float64)
+        # 1 / 3 is not exact, so the quotients round twice with the override
+        divide_by_three(x) = x / 3
+        x = FT.(1:1000) ./ 7
+        @test x .* (1 / FT(3)) != x ./ 3
+        y = CUDA.CuArray(x)
+        @test Array(divide_by_three.(y)) == x .* (1 / FT(3))
+        # a divisor that is not a constant keeps the IEEE division
+        @test Array(y ./ CUDA.CuArray(fill(FT(3), 1000))) == x ./ 3
+        # a division of constants is computed when the code is compiled
+        scaled_quotient(x) = x * (oftype(x, 2.5) / oftype(x, 3))
+        @test Array(scaled_quotient.(y)) == x .* (FT(2.5) / FT(3))
+    end
+
+    @testset "$FT powers" for FT in (Float32, Float64)
+        power(x, y) = x^y
+        x = FT.(1:1000) ./ 7
+        y = CUDA.CuArray(x)
+        # exp2(p * log2(x)) differs from the accurate power of the CPU
+        p = FT(2.5)
+        fast = Array(
+            FT <: Float32 ? Base.FastMath.pow_fast.(y, p) :
+            exp2.(p .* log2.(y)),
+        )
+        @test fast != x .^ p
+        @test Array(power.(y, p)) == fast
+        # a power of constants is computed when the code is compiled
+        scaled_power(x) = x * oftype(x, 2.5)^oftype(x, 0.7)
+        @test Array(scaled_power.(y)) == x .* FT(2.5)^FT(0.7)
+        # bases that are not positive keep the accurate power
+        bases = CUDA.CuArray(FT[-2, 0, -0.5, 0])
+        exponents = CUDA.CuArray(FT[3, 0, 2, 2])
+        @test Array(power.(bases, exponents)) == FT[-8, 1, 0.25, 0]
+    end
+
+    @testset "Float32 square roots" begin
+        x = Float32.(1:1000) ./ 7
+        y = CUDA.CuArray(x)
+        # the relative error of sqrt.approx.f32 is at most 2^-23, up to two
+        # units in the last place
+        fast = Array(Base.FastMath.sqrt_fast.(y))
+        @test all(abs.(fast .- sqrt.(x)) .<= 2 .* eps.(sqrt.(x)))
+        @test Array(sqrt.(y)) == fast
+        # a square root of a constant is computed when the code is compiled
+        scaled_root(x) = x * sqrt(2.5f0)
+        @test Array(scaled_root.(y)) == x .* sqrt(2.5f0)
+        # zero, infinity, and NaN keep the IEEE results
+        special = Float32[0, -0.0, Inf, NaN]
+        @test isequal(Array(sqrt.(CUDA.CuArray(special))), sqrt.(special))
+    end
+end
+
 @testset "singleton results do not alias inputs" begin
     # The MPI methods return newly allocated arrays, so the singleton
     # methods must not return the input buffer itself.
