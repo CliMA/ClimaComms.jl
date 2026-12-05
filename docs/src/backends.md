@@ -35,6 +35,7 @@ The extension, `ext/ClimaComms<Backend>Ext.jl`, defines these methods for the de
 | `Adapt.adapt_structure(::Type{<:A}, ::AbstractDevice)`, where `A` is the array type     |         the device            |
 
 An extension of a device that is used with MPI also defines `_assign_device(device, id)`, which selects the device of each rank.
+An extension can define `optimize_device(device)`, which [`init`](@ref ClimaComms.init) calls to set the options of the device of each process if the compile-time preference `optimize_device` of ClimaComms ([`ClimaComms.OPTIMIZE_DEVICE`](@ref)) is `true`.
 
 The extension can also define these methods, which have generic definitions in `src`:
 

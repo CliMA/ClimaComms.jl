@@ -201,6 +201,28 @@ node.
 _assign_device(device, id) = nothing
 
 """
+    ClimaComms.OPTIMIZE_DEVICE
+
+Whether to set the options of GPU devices that speed up CliMA kernels: the
+compile-time preference `optimize_device` of ClimaComms, which is `false` by
+default. An environment sets it in the `[preferences.ClimaComms]` section of
+its `Project.toml` or `LocalPreferences.toml`, for example with
+`Preferences.set_preferences!(ClimaComms, "optimize_device" => true)`.
+"""
+const OPTIMIZE_DEVICE = Preferences.@load_preference("optimize_device", false)
+
+"""
+    ClimaComms.optimize_device(device)
+
+Set the options of the given `device` that speed up CliMA kernels on the
+calling process; a no-op for CPU devices.
+
+Called from [`init`](@ref) after the device is assigned, if
+[`OPTIMIZE_DEVICE`](@ref ClimaComms.OPTIMIZE_DEVICE) is `true`.
+"""
+optimize_device(device) = nothing
+
+"""
     ClimaComms.device_synchronize(device)
 
 Synchronize all work queued on `device` across all streams; a no-op for CPU

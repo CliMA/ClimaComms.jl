@@ -92,6 +92,7 @@ Adapt.adapt_structure(::Type{<:AbstractArray}, ::ClimaComms.AbstractCommsContext
 
 ```@docs
 ClimaComms.init
+ClimaComms.OPTIMIZE_DEVICE
 ClimaComms.mypid
 ClimaComms.iamroot
 ClimaComms.nprocs
