@@ -32,6 +32,30 @@ function ClimaComms.optimize_device(::CUDADevice)
     return nothing
 end
 
+# LLVM keeps an IEEE division, a sequence with a slow path, for `x / c` unless
+# `1 / c` is exact. With `ClimaComms.OPTIMIZE_DEVICE`, a Float32 or Float64
+# division by a constant on the device, such as a literal or a parameter stored
+# in a type, multiplies by the rounded reciprocal instead. The result differs
+# from the IEEE quotient by at most one unit in the last place. Other divisions
+# stay IEEE divisions, since the reciprocal of a tiny divisor overflows. As in
+# LLVM's own reciprocal transform, the reciprocal must be a normal number.
+@static if ClimaComms.OPTIMIZE_DEVICE
+    CUDA.@device_override @inline function Base.:/(
+        x::T,
+        y::T,
+    ) where {T <: Union{Float32, Float64}}
+        # `llvm.is.constant` is true if LLVM represents `y` as a constant after
+        # the division is inlined and optimized.
+        is_constant =
+            T <: Float32 ?
+            ccall("llvm.is.constant.f32", llvmcall, Bool, (Float32,), y) :
+            ccall("llvm.is.constant.f64", llvmcall, Bool, (Float64,), y)
+        reciprocal = Core.Intrinsics.div_float(one(T), y)
+        return is_constant && floatmin(T) <= abs(reciprocal) <= floatmax(T) ?
+               x * reciprocal : Core.Intrinsics.div_float(x, y)
+    end
+end
+
 function ClimaComms.device_synchronize(::CUDADevice)
     CUDA.device_synchronize()
     return nothing
