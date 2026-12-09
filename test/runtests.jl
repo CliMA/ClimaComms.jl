@@ -292,6 +292,17 @@ end
     )
 end
 
+@testset "init optimizes the device" begin
+    @static if ClimaComms.device() isa ClimaComms.CUDADevice
+        ext = Base.get_extension(ClimaComms, :ClimaCommsCUDAExt)
+        CUDA.limit!(ext.L2_FETCH_GRANULARITY, 64)
+        limit = CUDA.limit(ext.L2_FETCH_GRANULARITY)
+        ClimaComms.init(ClimaComms.SingletonCommsContext(ClimaComms.device()))
+        @test CUDA.limit(ext.L2_FETCH_GRANULARITY) ==
+              (ClimaComms.OPTIMIZE_DEVICE ? 128 : limit)
+    end
+end
+
 @testset "singleton results do not alias inputs" begin
     # The MPI methods return newly allocated arrays, so the singleton
     # methods must not return the input buffer itself.

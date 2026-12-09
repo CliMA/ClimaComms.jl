@@ -4,6 +4,8 @@ ClimaComms.jl Release Notes
 main
 -------
 
+- If the new compile-time preference `optimize_device` of ClimaComms is `true`, `init` calls the new extension function `optimize_device`. For a `CUDADevice`, this function sets the L2 fetch granularity to 128 bytes, the largest that CUDA allows. This speeds up the flagship ClimaAtmos AMIP configuration by 2% on an A100. A device whose driver rejects the setting keeps its default with a warning. [PR 157](https://github.com/CliMA/ClimaComms.jl/pull/157)
+
 v0.6.13
 -------
 

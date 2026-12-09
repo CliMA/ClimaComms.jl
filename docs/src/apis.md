@@ -32,6 +32,8 @@ ClimaComms.CUDADevice
 ClimaComms.MetalDevice
 ClimaComms.device
 ClimaComms.device_functional
+ClimaComms.OPTIMIZE_DEVICE
+ClimaComms.optimize_device
 ClimaComms.array_type
 ClimaComms.free_memory
 ClimaComms.total_memory
