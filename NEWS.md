@@ -5,6 +5,7 @@ main
 -------
 
 - If the new compile-time preference `optimize_device` of ClimaComms is `true`, `init` calls the new extension function `optimize_device`. For a `CUDADevice`, this function sets the L2 fetch granularity to 128 bytes, the largest that CUDA allows. This speeds up the flagship ClimaAtmos AMIP configuration by 2% on an A100. A device whose driver rejects the setting keeps its default with a warning. [PR 157](https://github.com/CliMA/ClimaComms.jl/pull/157)
+- If `optimize_device` is `true`, code compiled for a `CUDADevice` uses faster versions of divisions by constants, powers of positive bases, and `Float32` square roots. Their results differ from the IEEE results by a few units in the last place. They speed up the flagship ClimaAtmos AMIP configuration by 4% on an A100. [PR 158](https://github.com/CliMA/ClimaComms.jl/pull/158)
 
 v0.6.13
 -------
