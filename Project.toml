@@ -7,6 +7,7 @@ version = "0.6.13"
 Adapt = "79e6a3ab-5dfb-504d-930d-738a2a938a0e"
 Logging = "56ddb016-857b-54e1-b83d-db4d58db5568"
 LoggingExtras = "e6f89c97-d47a-5376-807f-9c37f3926c36"
+Preferences = "21216c6a-2e73-6563-6e65-726566657250"
 
 [weakdeps]
 CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
@@ -25,4 +26,5 @@ Logging = "1.9.4"
 LoggingExtras = "1.1.0"
 MPI = "0.20.18"
 Metal = "1.11"
+Preferences = "1"
 julia = "1.10"

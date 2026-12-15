@@ -76,9 +76,18 @@ abstract type AbstractCommsContext end
     ClimaComms.init(ctx::AbstractCommsContext)
 
 Perform any necessary initialization for the specified backend (e.g.,
-initializing MPI and assigning GPUs to MPI ranks). Return a tuple
-`(pid, nprocs)` of the process ID and the number of participating
-processes.
+initializing MPI, assigning GPUs to MPI ranks, and optimizing the GPU of each
+process). Return a tuple `(pid, nprocs)` of the process ID and the number of
+participating processes.
+
+If the [`optimize_device`](@ref ClimaComms.OPTIMIZE_DEVICE) preference is set to
+`true`, CUDA devices are reconfigured so that every miss in the L2 cache fetches
+128 bytes from global memory instead of 64. This speeds up kernels whose
+neighboring warps read neighboring memory, like most of the ones launched by
+[ClimaAtmos.jl](https://github.com/CliMA/ClimaAtmos.jl). It can also slow down
+kernels that only utilize a fraction of available GPU threads, like some of the
+ones launched by [ClimaLand.jl](https://github.com/CliMA/ClimaLand.jl), so this
+setting should be modified with caution.
 
 Call this once, before any other communication operations on `ctx`.
 """

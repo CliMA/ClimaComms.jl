@@ -35,6 +35,8 @@ The extension, `ext/ClimaComms<Backend>Ext.jl`, defines these methods for the de
 | `Adapt.adapt_structure(::Type{<:A}, ::AbstractDevice)`, where `A` is the array type     |         the device            |
 
 An extension of a device that is used with MPI also defines `_assign_device(device, id)`, which selects the device of each rank.
+An extension can define `optimize_device(device)` to set the options of the device of each process.
+[`init`](@ref ClimaComms.init) calls it if the compile-time preference `optimize_device` of ClimaComms ([`ClimaComms.OPTIMIZE_DEVICE`](@ref)) is `true`.
 
 The extension can also define these methods, which have generic definitions in `src`:
 
@@ -59,3 +61,8 @@ They are built on six functions, which the extension defines for the device type
 The Metal extension keeps `f` with the compiled kernel and passes it as the argument of each launch, because Metal.jl makes the arrays that `f` captures accessible to the GPU only when `f` is a launch argument.
 
 The CUDA extension, `ext/ClimaCommsCUDAExt.jl`, defines the methods of the section "Methods in the extension" and the six functions for `CUDADevice`, and the Metal extension, `ext/ClimaCommsMetalExt.jl`, for `MetalDevice`.
+If the compile-time preference `optimize_device` of ClimaComms is `true`, the CUDA extension also overrides some `Float32` and `Float64` operations in all code that CUDA.jl compiles.
+A division by a value that LLVM knows as a constant becomes a multiplication by the rounded reciprocal of the constant.
+A power `x^y` of a positive base `x` becomes `exp2(y * log2(x))`, which is CUDA's fast power for `Float32` numbers.
+The `Float32` square root becomes the approximate `sqrt.approx.f32` instruction.
+These overrides are foldable, so an operation on constants is computed when the code is compiled.

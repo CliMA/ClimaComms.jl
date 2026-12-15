@@ -6,3 +6,7 @@ LoggingExtras = "e6f89c97-d47a-5376-807f-9c37f3926c36"
 MPI = "da04e1cc-30fd-572f-bb4f-1f8673147195"
 SafeTestsets = "1bc83da4-3b8d-516f-aca4-4fe02f6d838f"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+# The tests run with the device options that `ClimaComms.OPTIMIZE_DEVICE` enables.
+[preferences.ClimaComms]
+optimize_device = true
