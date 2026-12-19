@@ -80,6 +80,11 @@ function ClimaComms.max_threads_in_block(
     threads = simd_width * max(fld(fld(n_threads, n_groups), simd_width), 1)
     return min(threads, kernel.maxthreads)
 end
+ClimaComms.max_threads_in_block(
+    ::MetalDevice,
+    (; kernel)::ClosureKernel,
+    ::Val{:auto},
+) = kernel.maxthreads
 ClimaComms.thread_index_in_kernel(::MetalDevice) =
     Int(Metal.thread_position_in_grid().x)
 ClimaComms.threads_in_kernel(::MetalDevice) = Int(Metal.threads_per_grid().x)

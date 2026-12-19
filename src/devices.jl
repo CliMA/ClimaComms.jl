@@ -589,7 +589,7 @@ manually, with the following device-dependent behavior:
  - When `device` is an `AbstractGPUDevice`, the loop is compiled into a GPU
    kernel and launched without waiting for it to finish; use
    [`@device_sync`](@ref) to wait for it. Because the iterations of each thread
-   are fixed before the kernel is launched, only static scheduling can be used.
+   are fixed when the kernel is launched, only static scheduling can be used.
    Setting `coarsen` to any symbol causes each thread to evaluate a single
    iteration (default), and setting it to an integer value causes each thread to
    evaluate that number of iterations (the default is similar to using `1`, but
@@ -598,6 +598,14 @@ manually, with the following device-dependent behavior:
    be simultaneously launched on the GPU, in which case the amount of
    coarsening is automatically increased.
 
+   An iterator that cannot be constructed on GPU host devices, such as a range
+   whose bounds are stored in device-side arrays, must be annotated with a `\$`
+   symbol; e.g., `@threaded for i in \$(i_min[]:i_max[]) ... end`. Since the
+   iterator is only constructed after the kernel has been launched, the launch
+   configuration is chosen independently of the iterator's size. This is similar
+   to the "greedy" scheduler available on CPUs, though GPU threads are still
+   assigned a fixed number of iterations once the iterator has been constructed.
+
    The optional argument `block_size` is also available for manually specifying
    the size of each block on a GPU. With the default value of `:auto`, the
    backend chooses the number of threads in each block: on a `CUDADevice`, the
@@ -605,10 +613,9 @@ manually, with the following device-dependent behavior:
    thread warps in each multiprocessor executing the kernel), and on a
    `MetalDevice`, the largest multiple of the SIMD width for which the loop
    launches at least a fixed number of blocks for each GPU core, if the loop
-   has enough iterations.
-   An integer can be used instead of `:auto` to override this default value.
-   If the specified value exceeds the total number of threads, it is
-   automatically decreased to avoid idle threads. If it exceeds the number of
+   has enough iterations. An integer can be used instead of `:auto` to override
+   this default. If the specified value exceeds the total number of threads, it
+   is automatically decreased to avoid idle threads. If it exceeds the number of
    threads in a block that the kernel allows, the launch throws an error.
 
 Any iterator with methods for `firstindex`, `length`, and `getindex` can be used
@@ -701,9 +708,15 @@ macro threaded(args...)
         throw(ArgumentError(usage_string))
     end
     (var_and_itr_expr, loop_body) = loop_expr.args
+
+    # Parse iterators that are annotated with $ symbols as function definitions,
+    # then drop the annotations from the original loop expression.
+    itr_expr(expr) = Meta.isexpr(expr, :$) ? :(() -> $(expr.args[1])) : expr
+    single_cpu_itr_expr(expr) = Meta.isexpr(expr, :$) ? expr.args[1] : expr
     if Meta.isexpr(var_and_itr_expr, :(=))
         var_exprs = Any[var_and_itr_expr.args[1]]
-        itr_exprs = Any[var_and_itr_expr.args[2]]
+        itr_exprs = Any[itr_expr(var_and_itr_expr.args[2])]
+        var_and_itr_expr.args[2] = single_cpu_itr_expr(var_and_itr_expr.args[2])
     elseif (
         Meta.isexpr(var_and_itr_expr, :block) &&
         all(expr -> Meta.isexpr(expr, :(=)), var_and_itr_expr.args)
@@ -711,10 +724,12 @@ macro threaded(args...)
         # Reverse the order of iterators to match standard for-loop behavior
         # (for-loops go from outermost iterator to innermost iterator, whereas
         # Iterators.product goes from innermost iterator to outermost iterator).
-        var_exprs =
-            Base.mapany(expr -> expr.args[1], reverse(var_and_itr_expr.args))
-        itr_exprs =
-            Base.mapany(expr -> expr.args[2], reverse(var_and_itr_expr.args))
+        reversed_exprs = reverse(var_and_itr_expr.args)
+        var_exprs = Base.mapany(expr -> expr.args[1], reversed_exprs)
+        itr_exprs = Base.mapany(expr -> itr_expr(expr.args[2]), reversed_exprs)
+        for expr in var_and_itr_expr.args
+            expr.args[2] = single_cpu_itr_expr(expr.args[2])
+        end
     else
         throw(ArgumentError("Invalid for-loop expression: $var_and_itr_expr"))
     end
@@ -750,16 +765,21 @@ without any intermediate function calls, so that it has a lower latency than the
 the function is that keyword argument symbols like `:dynamic` and `:auto` must
 be wrapped in `Val`s for the function.
 """
-threaded(f::F, device, itrs...; kwargs...) where {F} =
-    threaded(splat(f), device, Iterators.product(itrs...); kwargs...)
+function threaded(f::F, device, itrs...; kwargs...) where {F}
+    is_func = Base.Fix2(isa, Function)
+    product_itr =
+        all(!is_func, itrs) ? Iterators.product(itrs...) :
+        () -> Iterators.product(map(itr -> is_func(itr) ? itr() : itr, itrs)...)
+    threaded(splat(f), device, product_itr; kwargs...)
+end
 
 threaded(
     f::F,
     device,
-    itr;
+    itr::I;
     coarsen = Val(:dynamic),
     block_size = Val(:auto),
-) where {F} =
+) where {F, I} =
     run_threaded(f, device, coarsen, threadable(device, itr); block_size)
 
 """
@@ -853,7 +873,15 @@ as a positive integer.
 function max_blocks_in_kernel end
 
 """
-    ClimaComms.max_threads_in_block(device::AbstractGPUDevice, kernel, block_size, n_threads)
+    ClimaComms.max_active_blocks(device::AbstractGPUDevice, kernel, threads_in_block)
+
+Return the largest number of blocks that can simultaneously be active for the
+`kernel`, given the number of threads in each block.
+"""
+function max_active_blocks end
+
+"""
+    ClimaComms.max_threads_in_block(device::AbstractGPUDevice, kernel, block_size, [n_threads])
 
 Return the number of threads in each block of a launch of the `kernel`, as a
 positive `Int`, for a loop that needs `n_threads` threads; if `n_threads` is
@@ -862,9 +890,10 @@ smaller, the launch has one block of `n_threads` threads. The argument
 For an `Int`, the result is `block_size`. The extension of each GPU backend
 defines the method for `Val(:auto)`.
 """
-function max_threads_in_block end
+max_threads_in_block(device::AbstractGPUDevice, kernel, block_size, n_threads) =
+    max_threads_in_block(device, kernel, block_size)
 
-max_threads_in_block(::AbstractGPUDevice, kernel, block_size::Int, _) =
+max_threads_in_block(device::AbstractGPUDevice, kernel, block_size::Int) =
     block_size
 
 """
@@ -882,6 +911,28 @@ Return the number of threads in the kernel being executed by the calling thread
 as an `Int`. Called from device code.
 """
 function threads_in_kernel end
+
+function run_threaded(
+    f::F,
+    device::AbstractGPUDevice,
+    ::Val,
+    itr_func::I;
+    block_size,
+) where {F, I <: Function}
+    function call_f_from_thread()
+        itr = itr_func()
+        item_indices =
+            thread_index_in_kernel(device):threads_in_kernel(device):length(itr)
+        for item_index in item_indices
+            @inbounds f(itr[firstindex(itr) + item_index - 1])
+        end
+        return nothing
+    end
+    kernel = compile_kernel(device, call_f_from_thread)
+    threads_in_block = max_threads_in_block(device, kernel, block_size)
+    blocks = max_active_blocks(device, kernel, threads_in_block)
+    launch_kernel(device, kernel, blocks, threads_in_block)
+end
 
 function run_threaded(
     f::F,
@@ -923,8 +974,6 @@ function run_threaded(
     n_items = length(itr)
     n_items > 0 || return nothing
 
-    # Maximize memory coalescing with a "grid-stride loop"; for reference, see
-    # https://developer.nvidia.com/blog/cuda-pro-tip-write-flexible-kernels-grid-stride-loops
     function call_f_from_thread()
         item_indices =
             thread_index_in_kernel(device):threads_in_kernel(device):n_items
@@ -962,6 +1011,15 @@ Return a version of the iterator `itr` that can be used in a
 [`ThreadableWrapper`](@ref) of `itr`.
 """
 threadable(_, itr) = itr
+
+# On CPUs, iterators are constructed as soon as they are passed to threadable.
+# On GPUs, iterators can remain un-constructed until the kernel gets launched,
+# and once inside the kernel they are passed to threadable with a CPU device
+# (avoiding Base.multiplicativeinverse, which breaks GPU kernel compilation).
+threadable(device::AbstractCPUDevice, itr_func::I) where {I <: Function} =
+    threadable(device, itr_func())
+threadable(device::AbstractGPUDevice, itr_func::I) where {I <: Function} =
+    () -> threadable(CPUSingleThreaded(), itr_func())
 
 """
     ThreadableWrapper

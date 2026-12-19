@@ -569,6 +569,31 @@ end
     @test a == 3 * b1 * b2'
 end
 
+@testset "threaded with device-side iterators" begin
+    a = AT(rand(FT, 100, 1000))
+    b1 = AT(rand(FT, 100))
+    b2 = AT(rand(FT, 1000))
+    i_max = AT([100])
+
+    kernel1!(a, b1, b2) = ClimaComms.@threaded device begin
+        for i in $(1:i_max[]), j in axes(a, 2)
+            a[i, j] = b1[i] * b2[j]
+        end
+    end
+    kernel1!(a, b1, b2)
+    @test a == b1 * b2'
+
+    kernel2!(a, b1, b2) = ClimaComms.@threaded device begin
+        for is in $(Iterators.partition(1:i_max[], 3)), j in axes(a, 2)
+            for i in is
+                a[i, j] = 2 * b1[i] * b2[j]
+            end
+        end
+    end
+    kernel2!(a, b1, b2)
+    @test a == 2 * b1 * b2'
+end
+
 import Adapt
 @testset "Adapt" begin
     @test Adapt.adapt(Array, ClimaComms.CUDADevice()) ==

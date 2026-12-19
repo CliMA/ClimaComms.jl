@@ -164,9 +164,17 @@ ClimaComms.max_blocks_in_kernel(::CUDADevice, kernel) = CUDA.attribute(
     CUDA.device(kernel.fun.mod.ctx),
     CUDA.DEVICE_ATTRIBUTE_MAX_GRID_DIM_X,
 )
+
+function ClimaComms.max_active_blocks(::CUDADevice, kernel, threads_in_block)
+    (; threads, blocks) = CUDA.launch_configuration(kernel.fun)
+    threads == threads_in_block ||
+        throw(ArgumentError("Custom block sizes are not fully supported yet"))
+    return blocks
+end
+
 # cuOccupancyMaxPotentialBlockSize; with enough blocks, this value maximizes
 # the occupancy of the GPU.
-ClimaComms.max_threads_in_block(::CUDADevice, kernel, ::Val{:auto}, _) =
+ClimaComms.max_threads_in_block(::CUDADevice, kernel, ::Val{:auto}) =
     CUDA.launch_configuration(kernel.fun).threads
 ClimaComms.thread_index_in_kernel(::CUDADevice) =
     (Int(CUDA.blockIdx().x) - 1) * Int(CUDA.blockDim().x) +
